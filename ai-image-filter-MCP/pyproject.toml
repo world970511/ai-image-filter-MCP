@@ -1,0 +1,35 @@
+[project]
+name = "ai-image-filter-mcp"
+version = "0.1.0"
+description = "AI 이미지 탐지 MCP"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.7",
+    "pillow>=11",           # EXIF, XMP 읽기
+    "c2pa-python>=0.39.2",  # C2PA 서명 검증
+    "defusedxml>=0.7.1",    # XMP를 안전하게 해석
+    "fastapi>=0.115",       # 테스트 웹사이트
+    "uvicorn>=0.30",        # 웹 서버 실행
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "cryptography>=43",     # 테스트용 C2PA 인증서 생성
+    "httpx>=0.27",          # 웹 API 테스트
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["src*"]
+
+[tool.setuptools.package-data]
+"src.provenance" = ["trust/*"]  # C2PA 공식 신뢰 목록
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

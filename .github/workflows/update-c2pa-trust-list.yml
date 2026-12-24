@@ -1,0 +1,64 @@
+# C2PA 공식 신뢰 목록을 매일 확인하고, 바뀌었으면 검사와 테스트를 거쳐 main에 반영한다.
+# 검사나 테스트가 실패하면 아무것도 커밋하지 않고 실패로 끝난다.
+name: C2PA 신뢰 목록 갱신
+
+on:
+  schedule:
+    # 매일 03:17 UTC(한국 시간 12:17). 정각은 실행이 몰려 늦어질 수 있어 피한다.
+    - cron: "17 3 * * *"
+  # Actions 화면에서 직접 실행할 수도 있다.
+  workflow_dispatch:
+
+# 바뀐 목록을 커밋하는 데 필요한 권한만 준다.
+permissions:
+  contents: write
+
+# 두 번이 동시에 실행되어 커밋이 충돌하지 않게 한다.
+concurrency:
+  group: update-c2pa-trust-list
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: ai-image-filter-MCP
+    steps:
+      # 쓰기 권한이 있는 작업이므로 외부 액션은 태그 대신 커밋 번호로 고정한다.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: 의존성 설치
+        run: python -m pip install -e ".[dev]"
+
+      - name: 목록을 받아 검사하고 갱신
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python scripts/update_trust_list.py
+
+      # 새로 생긴 파일도 잡을 수 있게 git diff 대신 status로 확인한다.
+      - name: 바뀌었는지 확인
+        id: changes
+        run: |
+          if [ -n "$(git status --porcelain -- src/provenance/trust)" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 테스트
+        if: steps.changes.outputs.changed == 'true'
+        run: python -m pytest -q
+
+      - name: main에 반영
+        if: steps.changes.outputs.changed == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- src/provenance/trust
+          git commit -m "chore: C2PA 공식 신뢰 목록 갱신"
+          git push origin HEAD:main

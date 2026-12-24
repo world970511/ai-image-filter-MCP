@@ -1,0 +1,3 @@
+# 줄바꿈이 바뀌면 SOURCE.json의 sha256과 맞지 않으므로 받은 그대로 저장한다.
+*.pem -text
+SOURCE.json text eol=lf

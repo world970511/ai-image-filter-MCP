@@ -1,0 +1,9 @@
+{
+  "name": "C2PA Trust List",
+  "source": "https://github.com/c2pa-org/conformance-public/blob/0b7dcb2b5cfaa8e45a15eaab5dc7328ad2c13bf0/trust-list/C2PA-TRUST-LIST.pem",
+  "commit": "0b7dcb2b5cfaa8e45a15eaab5dc7328ad2c13bf0",
+  "license": "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)",
+  "sha256": "95df1be27ad4a45f498855baadd2050de1e3e0aa04ed2a23fc3ff79c60fa4ca3",
+  "certificates": 38,
+  "retrieved_at": "2026-12-24"
+}
