@@ -410,3 +410,138 @@ def test_png_pixels_are_not_decoded():
     )
 
     assert len(extract_metadata(data, "image/png").generation) == 1
+
+
+# --- 로컬 생성 도구의 기록 (형식은 각 도구의 공식 소스에서 확인) ---
+
+SWARM = json.dumps(
+    {
+        "sui_image_params": {
+            # 프롬프트에 WebUI 설정처럼 보이는 문장이 있어도 SwarmUI로 판별해야 한다.
+            "prompt": "a fox, Steps: 20, Seed: 1",
+            "negativeprompt": "blurry",
+            "model": "my_lora_mix",
+            "swarm_version": "0.9.7",
+        }
+    }
+)
+FOOOCUS = json.dumps(
+    {
+        "prompt": "a fox",
+        "negative_prompt": "blurry",
+        "full_prompt": ["a fox", "cinematic"],
+        "full_negative_prompt": ["blurry"],
+        "base_model": "juggernautXL",
+        "steps": 30,
+    }
+)
+COMFY_GRAPH = {"1": {"class_type": "CLIPTextEncode", "inputs": {"text": "a fox"}}}
+
+
+def summary(info) -> tuple:
+    """비교하기 쉽게 도구, 프롬프트, 부정 프롬프트, 모델만 꺼낸다."""
+    return info.tool, info.prompt, info.negative_prompt, info.model
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (SWARM, ("SwarmUI", "a fox, Steps: 20, Seed: 1", "blurry", "my_lora_mix")),
+        (FOOOCUS, ("Fooocus", "a fox", "blurry", "juggernautXL")),
+    ],
+    ids=["swarm", "fooocus"],
+)
+@pytest.mark.parametrize("mime", FORMATS)
+def test_json_parameters(mime, text, expected):
+    """SwarmUI·Fooocus의 JSON을 PNG parameters와 JPEG·WebP UserComment에서 읽는다."""
+    if mime == "image/png":
+        data = text_png(parameters=text)
+    else:
+        data = make(mime, exif=exif_bytes(comment=b"UNICODE\x00" + text.encode("utf-16-le")))
+
+    result = extract_metadata(data, mime)
+
+    assert [summary(g) for g in result.generation] == [expected]
+
+
+@pytest.mark.parametrize("mime", ["image/jpeg", "image/webp"])
+def test_fooocus_exif_as_saved_by_tool(mime):
+    """Fooocus처럼 문자 코드 없이 기본 IFD에 넣은 UserComment도 읽는다."""
+    exif = Image.Exif()
+    exif[0x9286] = FOOOCUS
+    exif[0x0131] = "Fooocus v2.5.5"
+    exif[0x927C] = "fooocus"
+
+    result = extract_metadata(make(mime, exif=exif), mime)
+
+    assert [(g.tool, g.source_field) for g in result.generation] == [
+        ("Fooocus", "exif:UserComment"),
+        ("Fooocus", "exif:Software"),
+    ]
+
+
+@pytest.mark.parametrize("model", [{"name": "my-model"}, {"model_name": "my-model"}])
+def test_invokeai_metadata(model):
+    """InvokeAI 기록에서 프롬프트와 모델 이름을 꺼낸다."""
+    meta = {
+        "app_version": "6.0.0",
+        "generation_mode": "sdxl_txt2img",
+        "positive_prompt": "a fox",
+        "negative_prompt": "blurry",
+        "model": model,
+    }
+    result = extract_metadata(text_png(invokeai_metadata=json.dumps(meta)), "image/png")
+
+    assert [summary(g) for g in result.generation] == [("InvokeAI", "a fox", "blurry", "my-model")]
+
+
+def test_comfy_webp_exif():
+    """ComfyUI가 WebP의 Model·Make 칸에 넣은 작업 그래프를 읽는다."""
+    exif = Image.Exif()
+    exif[0x0110] = "prompt:" + json.dumps(COMFY_GRAPH)
+    exif[0x010F] = "workflow:" + json.dumps({"nodes": [{"type": "KSampler"}]})
+
+    result = extract_metadata(make("image/webp", exif=exif), "image/webp")
+
+    assert [(g.tool, g.prompt, g.source_field) for g in result.generation] == [
+        ("ComfyUI", "a fox", "exif:Model"),
+        ("ComfyUI", None, "exif:Make"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("key", "text"),
+    [
+        ("parameters", "{}"),
+        ("parameters", '{"prompt": "x", "model": "y"}'),
+        ("parameters", '{"sui_image_params": "x"}'),
+        ("parameters", '{"sui_image_params": {}}'),
+        ("parameters", '{"full_prompt": "x", "base_model": "y"}'),
+        ("invokeai_metadata", "[]"),
+        ("invokeai_metadata", '{"app_version": "6.0.0"}'),
+        ("invokeai_metadata", '{"positive_prompt": "x"}'),
+        ("invokeai_metadata", "{broken"),
+    ],
+)
+def test_unknown_json_is_not_evidence(key, text):
+    """필드 이름이나 일부 항목만 비슷한 JSON은 근거가 아니다."""
+    assert extract_metadata(text_png(**{key: text}), "image/png").generation == []
+
+
+def test_wrong_value_types_do_not_raise():
+    """값의 자료형이 예상과 달라도 예외 없이 확인된 항목만 담는다."""
+    meta = {"app_version": 1, "seed": 1, "positive_prompt": ["x"], "model": "y"}
+
+    result = extract_metadata(text_png(invokeai_metadata=json.dumps(meta)), "image/png")
+
+    assert [summary(g) for g in result.generation] == [("InvokeAI", None, None, None)]
+
+
+@pytest.mark.parametrize("value", ["Canon EOS R5", "prompt: portrait", "workflow:{}", "prompt:{}"])
+def test_camera_fields_are_not_evidence(value):
+    """카메라 이름이나 형식이 다른 글은 ComfyUI 기록으로 보지 않는다."""
+    exif = Image.Exif()
+    exif[0x0110] = value
+    exif[0x010F] = "Canon"
+
+    assert extract_metadata(make("image/jpeg", exif=exif), "image/jpeg").generation == []

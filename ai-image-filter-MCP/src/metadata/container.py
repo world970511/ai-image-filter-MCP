@@ -15,6 +15,8 @@ PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 # 텍스트 청크 하나와 전체의 크기 상한(압축 폭탄 방지)
 CHUNK_TEXT_LIMIT = 8 * 1024 * 1024
 TOTAL_TEXT_LIMIT = 16 * 1024 * 1024
+# 작업 그래프가 들어갈 수 있는 EXIF 칸 하나의 글자 수 상한(칸 4개를 합쳐 16 MiB)
+EXIF_TEXT_LIMIT = 4 * 1024 * 1024
 # PNG에서 XMP를 담는 iTXt 키워드
 PNG_XMP_KEYWORD = "XML:com.adobe.xmp"
 
@@ -23,6 +25,14 @@ _TAG_SOFTWARE = 0x0131
 _TAG_EXIF_IFD = 0x8769
 _TAG_GPS_IFD = 0x8825
 _TAG_USER_COMMENT = 0x9286
+# ComfyUI가 WebP에 기록을 넣는 칸. 원래는 카메라 정보나 설명이 들어간다.
+# 'prompt'는 Model에, 나머지는 Make부터 번호를 하나씩 줄여 가며 넣는다.
+_GRAPH_TAGS = {
+    0x0110: "Model",
+    0x010F: "Make",
+    0x010E: "ImageDescription",
+    0x010D: "DocumentName",
+}
 # 기기를 특정할 수 있는 일련번호 태그(본체, 렌즈, DNG 카메라)
 _SERIAL_TAGS = (0xA431, 0xA435, 0xC62F)
 
@@ -36,6 +46,7 @@ class RawMetadata:
 
     exif_software: str | None = None
     exif_user_comment: bytes | str | None = None
+    exif_texts: list[tuple[str, str]] = field(default_factory=list)  # (태그 이름, 본문)
     has_gps: bool = False
     has_serial: bool = False
     xmp: bytes | None = None
@@ -87,6 +98,17 @@ def _read_exif(exif: Image.Exif, raw: RawMetadata) -> None:
             raw.exif_software = software.rstrip("\x00")
     except Exception:
         pass
+
+    # 기본 IFD: ComfyUI가 작업 그래프를 넣는 칸
+    for tag, name in _GRAPH_TAGS.items():
+        try:
+            text = exif.get(tag)
+            if isinstance(text, bytes):
+                text = text.decode("utf-8", errors="replace")
+            if isinstance(text, str) and len(text) <= EXIF_TEXT_LIMIT:
+                raw.exif_texts.append((name, text.rstrip("\x00")))
+        except Exception:
+            continue
 
     # Exif IFD: 사용자 설명(WebUI가 프롬프트를 넣는 곳)과 일련번호
     sub: dict = {}

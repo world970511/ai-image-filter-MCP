@@ -101,7 +101,9 @@ flowchart TD
 | C2PA, 서명 인증서 만료 | 만료 말고 다른 검증 실패가 없고 AI 사용을 명시 | `unsigned` |
 | XMP/IPTC `DigitalSourceType` | AI 사용을 뜻하는 값 (서명 없음) | `unsigned` |
 | Stable Diffusion WebUI | PNG의 `parameters`, JPEG·WebP의 EXIF `UserComment`에 남은 프롬프트와 설정 | `unsigned` |
-| ComfyUI | PNG의 `prompt`, `workflow` | `unsigned` |
+| ComfyUI | PNG의 `prompt`, `workflow`. WebP는 EXIF `Model`, `Make` 등에 `prompt:`, `workflow:`로 시작하는 작업 그래프 | `unsigned` |
+| InvokeAI | PNG의 `invokeai_metadata` JSON | `unsigned` |
+| SwarmUI, Fooocus | PNG의 `parameters`, JPEG·WebP의 EXIF `UserComment`에 남은 JSON. Fooocus는 저장을 켠 경우만 | `unsigned` |
 | EXIF `Software` 등 | 알려진 AI 생성 도구 이름. 예: FLUX 공식 코드가 쓰는 `AI generated;txt2img;flux` | `unsigned` |
 
 여러 개가 있으면 모두 근거에 담고, `basis`는 표에서 가장 위의 것을 쓴다.
@@ -542,7 +544,8 @@ Docker Space로 먼저 배포하고 사용량을 보며 옮길지 정한다. 이
 | 신뢰 목록에 없는 서명자, AI 생성 명시 | `confirmed`, `signed_untrusted`, 한계 안내 있음 |
 | C2PA에 AI 편집 명시 | `confirmed`, `edited` |
 | WebUI `parameters` 또는 ComfyUI `workflow`가 있는 PNG | `confirmed`, `unspecified`, `unsigned`, 프롬프트 추출 |
-| `parameters` 필드가 있지만 WebUI 형식이 아님 | 확정하지 않음 |
+| InvokeAI, SwarmUI, Fooocus 기록이 있는 PNG, ComfyUI 기록이 EXIF에 있는 WebP | `confirmed`, `unspecified`, `unsigned`, 프롬프트 추출 |
+| `parameters` 필드가 있지만 알려진 도구의 형식이 아님 | 확정하지 않음 |
 | 설명 필드에만 "Claude Monet"이 있음 | 확정하지 않음 |
 | EXIF에 Photoshop만 있음 | 확정하지 않음, `editing_tools`에 표기 |
 | 서명이 깨진 C2PA에 AI 생성 명시 | 확정하지 않음, 검증 실패만 기록 |

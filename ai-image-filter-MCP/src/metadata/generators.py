@@ -1,4 +1,4 @@
-"""메타데이터 값에서 AI 생성 흔적(WebUI, ComfyUI, 도구 이름, XMP)을 판별한다.
+"""메타데이터 값에서 AI 생성 흔적(로컬 생성 도구의 기록, 도구 이름, XMP)을 판별한다.
 
 여기서 인정한 결과는 확정으로 이어지므로, 필드 이름이 아니라 내용의 형식을 확인한다.
 """
@@ -166,6 +166,86 @@ def parse_comfy_workflow(text: str, source_field: str) -> GenerationInfo | None:
     if not isinstance(nodes, list) or not any(isinstance(n, dict) and "type" in n for n in nodes):
         return None
     return GenerationInfo(tool="ComfyUI", source_field=source_field)
+
+
+def parse_comfy_exif(text: str, source_field: str) -> GenerationInfo | None:
+    """ComfyUI가 WebP의 EXIF에 넣는 'prompt:{...}', 'workflow:{...}'이면 GenerationInfo다."""
+    # 보통 카메라 이름이 들어가는 칸이므로 머리말과 JSON 형식을 모두 확인한다.
+    key, _, body = text.partition(":")
+    if key == "prompt":
+        return parse_comfy_prompt(body, source_field)
+    if key == "workflow":
+        return parse_comfy_workflow(body, source_field)
+    return None
+
+
+def _text(values: dict, key: str) -> str:
+    """JSON 객체에서 문자열 값만 꺼낸다. 없거나 다른 자료형이면 빈 문자열이다."""
+    value = values.get(key)
+    return value if isinstance(value, str) else ""
+
+
+def parse_invokeai(text: str, source_field: str) -> GenerationInfo | None:
+    """InvokeAI 'invokeai_metadata' JSON이면 GenerationInfo, 아니면 None을 돌려준다."""
+    meta = _load_object(text)
+    if meta is None:
+        return None
+
+    # InvokeAI가 붙이는 항목과 생성 설정이 함께 있어야 인정한다.
+    if not ("app_version" in meta or "generation_mode" in meta):
+        return None
+    if not ("positive_prompt" in meta or "seed" in meta):
+        return None
+
+    # 모델은 객체로 저장되며, 이름 항목은 버전에 따라 다르다.
+    model = meta.get("model")
+    name = (_text(model, "name") or _text(model, "model_name")) if isinstance(model, dict) else ""
+    return _prompt_info(
+        "InvokeAI",
+        source_field,
+        _text(meta, "positive_prompt"),
+        _text(meta, "negative_prompt"),
+        name,
+    )
+
+
+def _parse_swarm(values: dict, source_field: str) -> GenerationInfo | None:
+    """SwarmUI의 JSON 객체면 GenerationInfo, 아니면 None을 돌려준다."""
+    params = values.get("sui_image_params")
+    if not isinstance(params, dict) or not ("prompt" in params or "model" in params):
+        return None
+    return _prompt_info(
+        "SwarmUI",
+        source_field,
+        _text(params, "prompt"),
+        _text(params, "negativeprompt"),
+        _text(params, "model"),
+    )
+
+
+def _parse_fooocus(values: dict, source_field: str) -> GenerationInfo | None:
+    """Fooocus의 JSON 객체면 GenerationInfo, 아니면 None을 돌려준다."""
+    # full_prompt는 Fooocus가 확장한 프롬프트 목록으로, 다른 도구의 기록과 구별된다.
+    if not (isinstance(values.get("full_prompt"), list) and _text(values, "base_model")):
+        return None
+    return _prompt_info(
+        "Fooocus",
+        source_field,
+        _text(values, "prompt"),
+        _text(values, "negative_prompt"),
+        _text(values, "base_model"),
+    )
+
+
+def parse_parameters(text: str, source_field: str) -> GenerationInfo | None:
+    """여러 도구가 함께 쓰는 칸(PNG parameters, EXIF UserComment)의 생성 기록을 판별한다."""
+    # JSON을 먼저 본다. 프롬프트 안의 문장을 WebUI 설정으로 잘못 읽지 않기 위해서다.
+    values = _load_object(text)
+    if values is not None:
+        info = _parse_swarm(values, source_field) or _parse_fooocus(values, source_field)
+        if info is not None:
+            return info
+    return parse_webui(text, source_field)
 
 
 def match_ai_tool(value: str, source_field: str) -> GenerationInfo | None:

@@ -13,9 +13,11 @@ from .editors import match_editing_tool
 from .generators import (
     decode_user_comment,
     match_ai_tool,
+    parse_comfy_exif,
     parse_comfy_prompt,
     parse_comfy_workflow,
-    parse_webui,
+    parse_invokeai,
+    parse_parameters,
     parse_xmp,
 )
 
@@ -56,21 +58,25 @@ def extract_metadata(data: bytes, mime_type: str) -> MetadataFindings:
 
 
 def _collect_prompts(raw: RawMetadata, findings: MetadataFindings) -> None:
-    """PNG 텍스트와 EXIF UserComment에서 WebUI·ComfyUI 기록을 찾아 findings에 더한다."""
+    """PNG 텍스트와 EXIF에서 로컬 생성 도구의 기록을 찾아 findings에 더한다."""
     # PNG는 키워드마다 해당 도구의 형식 검사기를 적용한다.
     parsers = {
-        "parameters": parse_webui,
+        "parameters": parse_parameters,
         "prompt": parse_comfy_prompt,
         "workflow": parse_comfy_workflow,
+        "invokeai_metadata": parse_invokeai,
     }
     found = [
         parsers[key](text, f"png:{key}") for key, text in raw.png_texts if key in parsers
     ]
 
-    # JPEG·WebP의 WebUI 기록은 EXIF UserComment에 있다.
+    # JPEG·WebP의 WebUI·SwarmUI·Fooocus 기록은 EXIF UserComment에 있다.
     if raw.exif_user_comment is not None:
         comment = decode_user_comment(raw.exif_user_comment)
-        found.append(parse_webui(comment, "exif:UserComment"))
+        found.append(parse_parameters(comment, "exif:UserComment"))
+
+    # ComfyUI의 WebP 기록은 카메라 이름 등이 들어가는 EXIF 칸에 있다.
+    found += [parse_comfy_exif(text, f"exif:{name}") for name, text in raw.exif_texts]
 
     # 형식이 맞은 것만 근거로 남긴다. 근거 문장에는 파일의 문자열을 넣지 않는다.
     for info in found:
