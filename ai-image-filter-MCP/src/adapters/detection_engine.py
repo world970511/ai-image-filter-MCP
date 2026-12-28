@@ -9,6 +9,7 @@ import numpy as np
 from src.schemas import DetectorResult
 from .public_watermark import PATTERNS, find_public_watermarks
 from .spectrum import measure, peaks, removal
+from .stealth import find_stealth
 
 SOURCES = ("gpt", "gemini")
 
@@ -37,13 +38,30 @@ def _profiles(size: tuple[int, int]) -> dict[str, set[int]]:
 
 def detect_watermark(data: bytes) -> DetectorResult:
     """입력 검사가 끝난 이미지에서 보정되지 않은 로컬 분석 근거만 반환한다."""
+    # 스텔스는 FFT 타일 크기와 무관하므로 작은 PNG도 먼저 확인한다.
+    stealth = find_stealth(data)
+    stealth_evidence = []
+    if stealth:
+        # 웹 화면에는 근거 문장만 보이므로 검증한 고정 이름만 표시한다.
+        tool = stealth["tool"]
+        label = f"기록된 도구는 {tool}입니다." if tool else "도구 이름은 확인할 수 없습니다."
+        stealth_evidence.append(
+            f"PNG 알파 채널에서 스텔스 기록을 찾았습니다. {label} "
+            "다른 사람이 넣을 수 있어 출처는 미확정입니다."
+        )
     try:
         size, spectra = measure(data)
         if spectra is None:
+            if stealth:
+                return DetectorResult(detector="watermark", status="ok",
+                                      details={"method": "stealth_pngcomp", "stealth": stealth,
+                                               "removal": {"status": "not_run"},
+                                               "outcome": "stealth_match"},
+                                      evidence=stealth_evidence)
             return DetectorResult(detector="watermark", status="skipped",
                                   skip_reason="unsupported_size")
         public = find_public_watermarks(data)
-        profiles = _profiles(size)
+        profiles = {} if stealth else _profiles(size)
     except (OSError, ValueError, SyntaxError, OverflowError, RuntimeError):
         # 경로·파일 내용이 결과에 섞이지 않도록 고정 문구만 사용한다.
         return DetectorResult(detector="watermark", status="error",
@@ -51,13 +69,21 @@ def detect_watermark(data: bytes) -> DetectorResult:
 
     details = {"method": "local_fft_v1", "public_watermark": public, "profiles": list(profiles),
                "usable_tiles": len(spectra), "removal": {"status": "not_run"}}
+    if stealth:
+        details["stealth"] = stealth
     names = ", ".join(public["matches"])
     if names:
         # 값이 공개되어 누구나 심을 수 있으므로 일치해도 확정하지 않는다.
         details["outcome"] = "public_match"
         evidence = [f"{names}의 공개 워터마크와 일치하는 신호가 있습니다. "
                     "공개된 값이라 다른 사람이 넣었을 수도 있습니다."]
-        return DetectorResult(detector="watermark", status="ok", details=details, evidence=evidence)
+        return DetectorResult(detector="watermark", status="ok", details=details,
+                              evidence=evidence + stealth_evidence)
+
+    if stealth:
+        details["outcome"] = "stealth_match"
+        return DetectorResult(detector="watermark", status="ok", details=details,
+                              evidence=stealth_evidence)
 
     # 찾지 못한 것은 워터마크가 없다는 뜻이 아니므로 확인한 범위를 함께 적는다.
     missing = f"공개 워터마크({', '.join(PATTERNS)})를 찾지 못했습니다."
