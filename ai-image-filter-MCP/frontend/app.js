@@ -63,6 +63,8 @@ function show(kind, ...nodes) {
 function detectorText(d) {
   if (d.status === "skipped") return SKIPPED[d.skip_reason] ?? "확인하지 않음";
   if (d.status === "error") return "오류로 확인하지 못함";
+  // 로컬 워터마크 검사는 확률 없이 참고용 근거를 제공한다.
+  if (d.detector === "watermark" && d.evidence?.length) return d.evidence.join(" ");
   if (d.probability === null) return "확률을 알 수 없음";
   return `${Math.round(d.probability * 100)}%${d.calibrated ? "" : " (보정하지 않은 값)"}`;
 }

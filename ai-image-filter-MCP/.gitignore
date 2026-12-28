@@ -7,3 +7,6 @@ __pycache__/
 
 # 비밀값
 .env
+
+# 워터마크 정답 이미지와 채점 결과(scripts/watermark_truth.py로 다시 만든다)
+data/

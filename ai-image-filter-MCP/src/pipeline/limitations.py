@@ -1,7 +1,4 @@
-"""결과와 함께 알려야 하는 한계 안내 문구(DESIGN 4.6)와 조건별 선택.
-
-보정하지 않은 확률, 외부 전송 동의, 엔진 오류 문구는 2계층 탐지기를 붙일 때 더한다.
-"""
+"""결과와 함께 알려야 하는 한계 안내 문구(DESIGN 4.6)와 조건별 선택."""
 
 from src.schemas import Confirmation, FileInfo
 
@@ -15,7 +12,10 @@ NO_RECORD = (
     "파일 정보에서 AI 사용 기록을 찾지 못했습니다. "
     "재저장이나 캡처 과정에서 지워졌을 수 있으며, AI 이미지가 아니라는 증거는 아닙니다."
 )
-PROBABILISTIC = "탐지 결과는 확률이며 오탐과 미탐이 있을 수 있습니다."
+WATERMARK_LIMITATION = (
+    "로컬 워터마크 검사는 참고용이며 오탐과 미탐이 있을 수 있습니다. "
+    "AI 사용 여부를 판정하는 확률은 제공하지 않습니다."
+)
 # 파일 정보에서 발견한 조건
 AI_EDITING_TOOL = (
     "AI 기능이 있는 편집 도구를 거친 이미지입니다. AI 기능을 실제로 썼는지는 알 수 없습니다."
@@ -25,8 +25,8 @@ C2PA_EXPIRED = "출처 정보(C2PA)의 서명 인증서가 만료되어 서명�
 C2PA_REMOTE = "출처 정보(C2PA)가 이미지 밖에 있어 내려받아 확인하지 않았습니다."
 # C2PA 상태별로 붙이는 문구
 _C2PA_MESSAGES = {"invalid": C2PA_INVALID, "expired": C2PA_EXPIRED, "remote": C2PA_REMOTE}
-# 엔진이 꺼진 환경
-ENGINE_DISABLED = "이 환경에서는 AI 모델 분석을 지원하지 않아 근거가 제한적입니다."
+# 아직 연결되지 않은 두 탐지기의 한계
+ENGINE_DISABLED = "이 환경에서는 AI 모델과 AI 재생성 흔적 분석을 지원하지 않습니다."
 
 
 def select_limitations(file_info: FileInfo, confirmation: Confirmation | None) -> list[str]:
@@ -35,7 +35,7 @@ def select_limitations(file_info: FileInfo, confirmation: Confirmation | None) -
 
     # 판정 상태에 따른 문구: 확정이면 근거의 신뢰 수준, 아니면 2계층의 한계를 알린다.
     if confirmation is None:
-        messages += [NO_RECORD, PROBABILISTIC]
+        messages += [NO_RECORD, WATERMARK_LIMITATION]
     elif confirmation.basis != "signed_trusted":
         messages.append(UNTRUSTED_BASIS)
 

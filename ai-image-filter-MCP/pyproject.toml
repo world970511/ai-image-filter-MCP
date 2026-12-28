@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "pydantic>=2.7",
+    "numpy>=1.26",
     "pillow>=11",           # EXIF, XMP 읽기
     "c2pa-python>=0.39.2",  # C2PA 서명 검증
     "defusedxml>=0.7.1",    # XMP를 안전하게 해석

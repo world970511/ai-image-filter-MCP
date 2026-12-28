@@ -4,6 +4,7 @@
 MCP 서버와 웹 API는 모두 이 모듈을 호출한다.
 """
 
+from src.adapters.detection_engine import detect_watermark
 from src.schemas import (
     AnalysisRequest,
     Confirmation,
@@ -46,7 +47,7 @@ def analyze_bytes(data: bytes, mode: Mode, trust_anchors_pem: str | None = None)
     detectors: list[DetectorResult] = []
     optional_checks: list[ExternalCheck] = []
     if confirmation is None:
-        detectors = _skipped_detectors()
+        detectors = _run_detectors(data)
         optional_checks = [ExternalCheck(notice=SYNTHID_NOTICE)]
 
     return EvidenceReport(
@@ -68,14 +69,13 @@ def analyze_request(
     return analyze_bytes(load_bytes(request, mode), mode, trust_anchors_pem)
 
 
-def _skipped_detectors() -> list[DetectorResult]:
-    """2계층 자리 표시: 세 탐지기를 실행하지 않았다고 표시한 결과를 만든다.
-
-    2계층을 구현할 때 실제 탐지 호출로 교체한다. 확률은 0이 아니라 None으로 남는다.
-    """
+def _run_detectors(data: bytes) -> list[DetectorResult]:
+    """원본 바이트로 로컬 워터마크를 검사하고 세 탐지기 결과를 반환한다."""
+    # 아직 연결되지 않은 AI 모델과 재생성 흔적 탐지기는 건너뛴다.
     return [
-        DetectorResult(detector=name, status="skipped", skip_reason="engine_disabled")
-        for name in ("watermark", "ai_model", "regeneration")
+        detect_watermark(data),
+        DetectorResult(detector="ai_model", status="skipped", skip_reason="engine_disabled"),
+        DetectorResult(detector="regeneration", status="skipped", skip_reason="engine_disabled"),
     ]
 
 

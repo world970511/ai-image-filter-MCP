@@ -1,4 +1,4 @@
-"""DESIGN 10절 "1계층" 표의 행마다 파이프라인 전체를 검증한다.
+"""DESIGN 10절 "1계층" 표의 각 행과 로컬 탐지기 연결을 검증한다.
 
 이미지와 인증서는 모두 코드로 만든다.
 """
@@ -10,6 +10,7 @@ import pytest
 from PIL import Image, PngImagePlugin
 
 from src.pipeline import analyze_bytes, limitations, runner
+from src.schemas import DetectorResult
 from tests.provenance.c2pa_factory import action, make_signer_material, sign_png
 
 # WebUI가 남기는 형식의 예
@@ -59,12 +60,20 @@ def assert_not_confirmed(report) -> None:
     assert report.status == "needs_judgment"
     assert report.confirmation is None
     assert [d.detector for d in report.detectors] == ["watermark", "ai_model", "regeneration"]
+    watermark, *remaining = report.detectors
+    assert (watermark.status, watermark.skip_reason, watermark.probability) == (
+        "skipped", "unsupported_size", None,
+    )
     assert all(
         (d.status, d.skip_reason, d.probability) == ("skipped", "engine_disabled", None)
-        for d in report.detectors
+        for d in remaining
     )
     assert [c.url for c in report.optional_checks] == ["https://synthid.com/"]
-    for message in (limitations.NO_RECORD, limitations.PROBABILISTIC, limitations.ENGINE_DISABLED):
+    for message in (
+        limitations.NO_RECORD,
+        limitations.WATERMARK_LIMITATION,
+        limitations.ENGINE_DISABLED,
+    ):
         assert message in report.limitations
     assert report.agent_guidance == [runner.GUIDE_NEEDS_JUDGMENT]
 
@@ -72,11 +81,11 @@ def assert_not_confirmed(report) -> None:
 def test_trusted_generated(material, ai_png, monkeypatch):
     """1행: 신뢰 서명자의 AI 생성 선언은 확정하고 탐지기를 호출하지 않는다."""
 
-    def fail():
+    def fail(data: bytes):
         """확정인데 2계층이 호출되면 테스트를 실패시킨다."""
         raise AssertionError("탐지기를 호출하면 안 됩니다.")
 
-    monkeypatch.setattr(runner, "_skipped_detectors", fail)
+    monkeypatch.setattr(runner, "detect_watermark", fail)
 
     report = analyze_bytes(ai_png, "local", material.trust_anchors_pem)
 
@@ -235,6 +244,44 @@ def test_no_information_is_reported():
         "C2PA 출처 정보가 없습니다.",
         "EXIF, XMP, 생성 프롬프트가 없습니다.",
     ]
+
+
+def test_watermark_evidence_stays_unconfirmed(monkeypatch):
+    """로컬 근거는 원본 바이트로 검사하며 AI 사용 확정이나 확률로 바뀌지 않는다."""
+    original = text_png()
+    result = DetectorResult(
+        detector="watermark",
+        status="ok",
+        evidence=["워터마크 후보 신호를 찾았습니다."],
+    )
+
+    def detect(data: bytes) -> DetectorResult:
+        """파이프라인이 넘긴 바이트를 확인하고 준비한 탐지 결과를 돌려준다."""
+        assert data is original
+        return result
+
+    monkeypatch.setattr(runner, "detect_watermark", detect)
+    report = analyze_bytes(original, "remote")
+
+    assert report.status == "needs_judgment"
+    assert report.confirmation is None
+    assert report.detectors[0] == result
+    assert report.detectors[0].probability is None
+
+
+def test_watermark_runs_at_minimum_size():
+    """짧은 변이 256픽셀인 단색 PNG는 검사 결과를 확률 없이 제공한다."""
+    buffer = io.BytesIO()
+    Image.new("RGB", (256, 257), (128, 128, 128)).save(buffer, "PNG")
+
+    report = analyze_bytes(buffer.getvalue(), "web")
+
+    assert report.status == "needs_judgment"
+    watermark = report.detectors[0]
+    assert watermark.detector == "watermark"
+    assert watermark.status == "ok"
+    assert watermark.probability is None
+    assert watermark.evidence
 
 
 def test_invalid_c2pa_with_prompt_is_confirmed(ai_png):

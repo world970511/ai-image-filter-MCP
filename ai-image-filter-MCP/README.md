@@ -2,12 +2,14 @@
 
 AI 이미지 탐지 MCP 서버.
 
-설계 문서: [docs/DESIGN.md](docs/DESIGN.md)
+설계 문서: [docs/DESIGN.md](docs/DESIGN.md) · 워터마크 시험 기록: [docs/WATERMARK-TEST.md](docs/WATERMARK-TEST.md)
 
 ## 진행 상황
 
 - [x] 1계층: 메타데이터, C2PA, 생성 프롬프트 확인
-- [ ] 2계층: 워터마크, AI 모델, AI 재생성 흔적 탐지 (지금은 `skipped`로 표시)
+- [x] 2계층 공개 워터마크(SD v1, SDXL, FLUX) 탐지
+- [x] 2계층 로컬 주파수 검사 및 제거 정황 분석 ([기준 등록](../README.md#로컬-워터마크-검사))
+- [ ] AI 모델, AI 재생성 흔적 탐지
 - [x] 테스트 웹사이트 (1계층 결과 확인)
 - [ ] URL 입력, MCP 서버
 
