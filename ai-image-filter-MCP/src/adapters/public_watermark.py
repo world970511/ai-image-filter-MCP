@@ -44,12 +44,19 @@ def _chroma(rgb: np.ndarray, as_float: bool) -> np.ndarray:
     return np.clip(((blue - luma) * 8061 + (128 << 14) + 8192) >> 14, 0, 255).astype(np.float32)
 
 
-def read_blocks(rgb: np.ndarray, as_float: bool) -> np.ndarray:
+def read_blocks(rgb: np.ndarray, as_float: bool, corrected: bool = False) -> np.ndarray:
     """8×8 픽셀 블록마다 읽은 비트(0 또는 1)를 왼쪽 위부터 순서대로 돌려준다."""
     height, width = (side // 8 * 8 for side in rgb.shape[:2])
     chroma = _chroma(rgb[:height, :width], as_float)
     # Haar 웨이블릿의 저주파 성분은 2×2 픽셀 합의 절반이다.
     low = (chroma[::2, ::2] + chroma[1::2, ::2] + chroma[::2, 1::2] + chroma[1::2, 1::2]) / 2
+    if corrected:
+        # 네 이웃을 하나씩 더해 큰 임시 배열을 동시에 만들지 않는다.
+        neighbors = np.roll(low, 1, axis=0)
+        neighbors += np.roll(low, -1, axis=0)
+        neighbors += np.roll(low, 1, axis=1)
+        neighbors += np.roll(low, -1, axis=1)
+        low = low + 0.5 * (low - neighbors / 4)
     blocks = low.reshape(height // 8, 4, width // 8, 4).swapaxes(1, 2).reshape(-1, 16)
     # 첫 칸을 뺀 나머지에서 절댓값이 가장 큰 칸에 비트가 들어 있다.
     strongest = np.abs(blocks[:, 1:]).max(axis=1)
@@ -68,19 +75,23 @@ def compare(blocks: np.ndarray, pattern: np.ndarray) -> tuple[float, float]:
     return float(np.corrcoef(means, pattern)[0, 1]), match_rate
 
 
-def find_public_watermarks(data: bytes) -> dict:
-    """256×256 이상인 이미지에서 {"matches": 찾은 이름, "scores": 이름별 점수}를 돌려준다."""
+def find_public_watermarks(data: bytes, corrected: bool = False) -> dict:
+    """256×256 이상 이미지의 공개 신호를 원본 또는 저주파 보정으로 읽어 점수를 돌려준다."""
     with Image.open(io.BytesIO(data), formats=("PNG", "JPEG", "WEBP")) as image:
         rgb = np.asarray(image.convert("RGB"))
 
     # 어떤 방식으로 심었는지 모르므로 두 방식으로 읽고 상관이 높은 쪽을 쓴다.
-    readings = [read_blocks(rgb, as_float) for as_float in (False, True)]
+    readings = [read_blocks(rgb, as_float, corrected) for as_float in (False, True)]
     scores = {}
+    matches = []
     for name, pattern in PATTERNS.items():
         correlation, match_rate = max(compare(blocks, pattern) for blocks in readings)
         scores[name] = {
             "correlation": round(correlation, 3),
             "bit_match_rate": round(match_rate, 3),
         }
-    matches = [name for name, item in scores.items() if item["correlation"] >= MIN_CORRELATION]
+        # 원본 판정은 기존 반올림 방식을 보존하고 보정 판정은 실제 점수를 쓴다.
+        score = correlation if corrected else scores[name]["correlation"]
+        if score >= MIN_CORRELATION:
+            matches.append(name)
     return {"matches": matches, "scores": scores}

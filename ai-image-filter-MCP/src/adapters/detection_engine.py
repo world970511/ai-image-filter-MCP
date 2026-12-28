@@ -37,7 +37,7 @@ def _profiles(size: tuple[int, int]) -> dict[str, set[int]]:
 
 
 def detect_watermark(data: bytes) -> DetectorResult:
-    """입력 검사가 끝난 이미지에서 보정되지 않은 로컬 분석 근거만 반환한다."""
+    """입력 검사가 끝난 이미지에서 원본 및 필요할 때 보정한 로컬 분석 근거를 반환한다."""
     # 스텔스는 FFT 타일 크기와 무관하므로 작은 PNG도 먼저 확인한다.
     stealth = find_stealth(data)
     stealth_evidence = []
@@ -85,6 +85,30 @@ def detect_watermark(data: bytes) -> DetectorResult:
         return DetectorResult(detector="watermark", status="ok", details=details,
                               evidence=stealth_evidence)
 
+    # 등록 기준 일치까지 확인한 뒤에만 보정하므로 기존 일치 결과는 그대로 유지한다.
+    candidates = []
+    if len(spectra) >= 4:
+        observed = set(np.flatnonzero(peaks(spectra)).tolist())
+        matches = {key: len(observed & bins) for key, bins in profiles.items()}
+        candidates = [key for key, count in matches.items()
+                      if count >= 4 and count >= 0.65 * len(profiles[key])]
+        details.update(peak_count=len(observed), matches=matches, candidates=candidates)
+
+    if not candidates:
+        try:
+            corrected = find_public_watermarks(data, corrected=True)
+        except (OSError, ValueError, SyntaxError, OverflowError, RuntimeError):
+            return DetectorResult(detector="watermark", status="error",
+                                  error="픽셀 또는 로컬 기준 파일을 읽지 못했습니다.")
+        details["corrected_watermark"] = corrected
+        if corrected["matches"]:
+            details["outcome"] = "public_match"
+            names = ", ".join(corrected["matches"])
+            evidence = [f"저주파 보정 후 {names}의 공개 워터마크와 일치하는 신호가 있습니다. "
+                        "공개된 값이라 다른 사람이 넣었을 수도 있으며 출처는 미확정입니다."]
+            return DetectorResult(detector="watermark", status="ok", details=details,
+                                  evidence=evidence)
+
     # 찾지 못한 것은 워터마크가 없다는 뜻이 아니므로 확인한 범위를 함께 적는다.
     missing = f"공개 워터마크({', '.join(PATTERNS)})를 찾지 못했습니다."
     if len(spectra) < 4:
@@ -92,11 +116,6 @@ def detect_watermark(data: bytes) -> DetectorResult:
         evidence = [missing, "분석 가능한 질감이 부족해 제거 흔적은 판단할 수 없습니다."]
     else:
         # 같은 좌표의 반복 피크가 충분히 겹쳐야 출처 후보로 제시한다.
-        observed = set(np.flatnonzero(peaks(spectra)).tolist())
-        matches = {key: len(observed & bins) for key, bins in profiles.items()}
-        candidates = [key for key, count in matches.items()
-                      if count >= 4 and count >= 0.65 * len(profiles[key])]
-        details.update(peak_count=len(observed), matches=matches, candidates=candidates)
         if candidates:
             details["outcome"] = "profile_match"
             evidence = [f"{', '.join(candidates)} 기준 패턴과 유사합니다. 출처는 미확정입니다."]
