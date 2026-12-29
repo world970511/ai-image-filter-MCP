@@ -2,7 +2,7 @@
 
 이미지가 AI로 생성되거나 편집됐는지 여러 정황을 모아 확인하는 MCP 서버입니다. 뮤즈, 피클 같은 개인 에이전트 서비스가 호출해서 쓰는 것을 목표로 합니다.
 
-> **개발 중입니다.** 지금은 1계층(파일 정보 확인)과 이를 시험하는 웹사이트까지 동작합니다. MCP 서버와 2계층(AI 탐지)은 아직 없습니다.
+> **개발 중입니다.** 지금은 1계층(파일 정보 확인)과 이를 쓰는 테스트 웹사이트, 리모트 MCP 서버까지 동작합니다. 2계층(AI 탐지)과 리모트 MCP의 인증은 아직 없습니다.
 
 ## 동작 방식
 
@@ -46,6 +46,8 @@ python -m venv .venv
 
 JPEG, PNG, WebP 이미지를 20 MiB까지 올릴 수 있습니다. 서버는 이 PC에서만 접속되고, 올린 이미지를 저장하지 않습니다.
 
+같은 서버의 <http://localhost:8000/mcp>에서 리모트 MCP 서버도 함께 열립니다. 연결 방법은 [서버 README](ai-image-filter-MCP/README.md#리모트-mcp-서버)에 있습니다.
+
 테스트 실행:
 
 ```powershell
@@ -56,11 +58,11 @@ JPEG, PNG, WebP 이미지를 20 MiB까지 올릴 수 있습니다. 서버는 이
 
 | 경로 | 내용 |
 |---|---|
-| [`ai-image-filter-MCP/`](ai-image-filter-MCP/) | 분석 파이프라인, 테스트 웹사이트, MCP 서버(예정) |
+| [`ai-image-filter-MCP/`](ai-image-filter-MCP/) | 분석 파이프라인, 테스트 웹사이트, 리모트 MCP 서버 |
 | [`ai-image-detection-engine/`](ai-image-detection-engine/) | 2계층에서 쓸 AI 탐지 엔진(예정) |
 | [`.github/workflows/`](.github/workflows/) | C2PA 공식 신뢰 목록을 매일 확인해 갱신하는 작업 |
 
 ## 문서
 
 - [설계 문서](ai-image-filter-MCP/docs/DESIGN.md): 판정 흐름, 결과 형식, 참고문헌
-- [서버 README](ai-image-filter-MCP/README.md): 명령으로 분석하기, 신뢰 목록 갱신, 폴더 구조
+- [서버 README](ai-image-filter-MCP/README.md): 리모트 MCP 연결, 명령으로 분석하기, 신뢰 목록 갱신, 폴더 구조
