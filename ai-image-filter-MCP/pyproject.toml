@@ -9,7 +9,8 @@ dependencies = [
     "pillow>=11",           # EXIF, XMP 읽기
     "c2pa-python>=0.39.2",  # C2PA 서명 검증
     "defusedxml>=0.7.1",    # XMP를 안전하게 해석
-    "fastapi>=0.115",       # 테스트 웹사이트
+    # 테스트 웹사이트와 리모트 MCP. app.mcp()가 새 기능이라 확인한 버전대로 고정한다.
+    "fastapi[mcp]>=0.170.1,<0.171",
     "uvicorn>=0.30",        # 웹 서버 실행
 ]
 

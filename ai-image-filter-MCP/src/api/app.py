@@ -1,4 +1,4 @@
-"""테스트 웹사이트 서버: 화면을 보여 주고, 올린 이미지를 파이프라인에 넘긴다(DESIGN 8).
+"""테스트 웹사이트와 리모트 MCP 서버: 받은 이미지를 파이프라인에 넘긴다(DESIGN 7, 8).
 
 실행: python -m src.api
 판정은 모두 src.pipeline이 한다. 이미지와 결과는 디스크나 로그에 남기지 않는다.
@@ -11,6 +11,7 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 
+from src.mcp_server import add_remote_mcp
 from src.pipeline import InputError, analyze_bytes
 from src.pipeline.loader import MAX_BYTES
 from src.schemas import EvidenceReport
@@ -95,6 +96,9 @@ def health() -> dict[str, str]:
     """서버가 켜져 있는지 확인한다."""
     return {"status": "ok"}
 
+
+# 에이전트가 쓰는 리모트 MCP 서버(/mcp). 사용량은 웹과 합쳐서 센다.
+add_remote_mcp(app, limiter)
 
 # 위의 주소에 해당하지 않으면 정적 화면을 돌려준다. 그래서 마지막에 등록한다.
 app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")
